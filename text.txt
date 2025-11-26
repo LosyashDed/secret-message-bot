@@ -1,0 +1,148 @@
+Отличное уточнение сценариев. Особенно важен пункт про "переключение контекста" (когда пользователь передумал и нажал другую кнопку). В `aiogram` это решается через FSM (машину состояний): любой новый триггер (команда или кнопка) должен сбрасывать предыдущее состояние и устанавливать новое.
+
+Я подготовил финальный промпт. Он включает в себя и код бота, и Docker-конфигурацию для быстрого запуска.
+
+Ниже сначала идет **Английская версия** (для нейросети), а затем **Русский перевод** (для твоей проверки).
+
+***
+
+### 1. PROMPT (ENGLISH) - Copy this to the AI
+
+```text
+Act as a Senior Python Developer. Create a production-ready Telegram Bot for anonymous messaging using `aiogram 3.x`, `aiosqlite`, and `APScheduler`. Include full Docker support (`Dockerfile` and `docker-compose.yml`) for immediate deployment.
+
+### Tech Stack
+*   **Language:** Python 3.9+
+*   **Framework:** `aiogram 3.x` (asynchronous).
+*   **Database:** `aiosqlite` (store users and message logs).
+*   **Scheduler:** `APScheduler` (for retention/fake messages).
+*   **Environment:** Load config from `.env`.
+
+### Database Schema
+1.  `users`: `id` (int), `telegram_id` (int, unique), `joined_at` (datetime).
+2.  `messages`: `id` (int), `sender_id` (int), `recipient_id` (int), `text` (text), `created_at` (datetime).
+
+### Finite State Machine (FSM)
+*   State: `Form.waiting_for_message`
+*   Storage: `MemoryStorage`
+*   **Context Switching Logic:** If a user is in `waiting_for_message` state but triggers a new `/start` command or clicks a "Reply" button, the previous state must be cleared immediately, and the new state (targeting the new user) must be set. The bot always prioritizes the latest action.
+
+### Scenarios & Logic
+
+1.  **Plain `/start` (No args):**
+    *   Register user in DB (if not exists).
+    *   Send welcome text: "Your anonymous link: `t.me/BOT_USERNAME?start=<user_id>`. Post it in your stories!".
+
+2.  **Deep Link `/start <target_id>`:**
+    *   **Check:** If `<target_id>` does not exist in DB -> Send error: "User not found."
+    *   **If valid:**
+        *   Set FSM state `waiting_for_message`.
+        *   Save `target_id` in FSM data.
+        *   Send text: "Write a message for this user (text/photo/voice). Everything is anonymous."
+
+3.  **Handling User Input (Message content):**
+    *   If user is in `waiting_for_message` state:
+    *   **Action:** Forward content to the `target_id`.
+    *   **To Sender:** Send "Message sent!".
+        *   Attach Inline Button: "Send another one" (callback_data=`send_again:<target_id>`).
+        *   **Crucial:** If the sender was NOT in the DB (new user), register them and strictly AFTER the confirmation message, send a follow-up: "Here is YOUR personal link: `t.me/...`".
+    *   **To Recipient:** Send "Received anonymous message:\n\n<content>".
+        *   Attach Inline Button: "Reply" (callback_data=`reply:<sender_id>`).
+        *   Attach Inline Button: "🔍 Reveal Author" (Monetization stub).
+
+4.  **Callback "Send another one" (`send_again:<target_id>`):**
+    *   Clear current state.
+    *   Set FSM state `waiting_for_message` for `target_id`.
+    *   Send text: "Write a message for this user."
+
+5.  **Callback "Reply" (`reply:<original_sender_id>`):**
+    *   Clear current state.
+    *   Set FSM state `waiting_for_message` with `original_sender_id` as target.
+    *   Send text: "Write your anonymous reply."
+
+6.  **Retention System (Fake Messages):**
+    *   Background task runs every 24 hours.
+    *   Select users inactive for >48h.
+    *   Send a provocative text from a predefined list (e.g., "I've liked you for a long time...").
+    *   Message format must look exactly like a real anonymous message (with a "Reply" button that links back to the bot start).
+
+### Docker Instructions
+Provide:
+1.  `Dockerfile`: Python 3.9-slim, install requirements.
+2.  `docker-compose.yml`: Service definition, volume for sqlite db, env file loading.
+3.  `requirements.txt`: aiogram, aiosqlite, apscheduler, python-dotenv.
+
+**Output:** Provide the full code structure split into files (`main.py`, `handlers.py`, `db.py`, `scheduler.py`, `config.py`) and the Docker files.
+```
+
+***
+
+### 2. ПЕРЕВОД НА РУССКИЙ (Для проверки)
+
+Действуй как Senior Python Developer. Создай готовый к продакшну Telegram-бот для анонимных сообщений, используя `aiogram 3.x`, `aiosqlite` и `APScheduler`. Включи полную поддержку Docker (`Dockerfile` и `docker-compose.yml`) для мгновенного развертывания.
+
+**Технологический стек:**
+*   Язык: Python 3.9+
+*   Фреймворк: `aiogram 3.x` (асинхронный).
+*   База данных: `aiosqlite` (хранение пользователей и логов сообщений).
+*   Планировщик: `APScheduler` (для удержания/фейковых сообщений).
+*   Окружение: Загрузка конфига из `.env`.
+
+**Схема БД:**
+1.  `users`: `id` (PK), `telegram_id` (int, unique), `joined_at` (datetime).
+2.  `messages`: `id` (PK), `sender_id`, `recipient_id`, `text`, `created_at`.
+
+**FSM (Машина состояний):**
+*   Состояние: `Form.waiting_for_message`
+*   **Логика переключения контекста:** Если пользователь находится в состоянии ожидания ввода сообщения, но нажимает `/start` с новым ID или кнопку "Ответить", предыдущее состояние должно быть немедленно сброшено, и установлено новое (нацеленное на нового получателя). Бот всегда отдает приоритет последнему действию.
+
+**Сценарии и Логика:**
+
+1.  **Обычный `/start` (без параметров):**
+    *   Регистрировать юзера в БД (если нет).
+    *   Прислать приветствие: "Твоя анонимная ссылка: `t.me/BOT_USERNAME?start=<user_id>`. Размести её в сторис!".
+
+2.  **Deep Link `/start <target_id>`:**
+    *   **Проверка:** Если `<target_id>` нет в БД -> Ошибка: "Пользователь не найден или ссылка неверная".
+    *   **Если валидно:**
+        *   Установить состояние FSM `waiting_for_message`.
+        *   Сохранить `target_id` в данные FSM.
+        *   Прислать текст: "Напиши сообщение для этого пользователя (текст/фото/войс). Всё анонимно."
+
+3.  **Обработка ввода (Сообщение от юзера):**
+    *   Если юзер в состоянии `waiting_for_message`:
+    *   **Действие:** Переслать контент к `target_id`.
+    *   **Отправителю:** Прислать "Сообщение отправлено!".
+        *   Добавить Inline кнопку: "Отправить еще" (callback=`send_again:<target_id>`).
+        *   **Важно:** Если отправителя НЕ БЫЛО в БД (новичок), зарегистрировать его и СТРОГО ПОСЛЕ сообщения подтверждения отправить следом: "Вот ТВОЯ личная ссылка: `t.me/...`".
+    *   **Получателю:** Прислать "Получено анонимное сообщение:\n\n<контент>".
+        *   Добавить Inline кнопку: "Ответить" (callback=`reply:<sender_id>`).
+        *   Добавить Inline кнопку: "🔍 Раскрыть автора" (Заглушка монетизации).
+
+4.  **Кнопка "Отправить еще" (`send_again:<target_id>`):**
+    *   Сбросить текущее состояние.
+    *   Установить состояние `waiting_for_message` для `target_id`.
+    *   Текст: "Напиши сообщение для этого пользователя."
+
+5.  **Кнопка "Ответить" (`reply:<original_sender_id>`):**
+    *   Сбросить текущее состояние.
+    *   Установить состояние `waiting_for_message`, где цель — `original_sender_id`.
+    *   Текст: "Напиши свой анонимный ответ."
+
+6.  **Система удержания (Фейковые сообщения):**
+    *   Фоновая задача раз в 24 часа.
+    *   Выбирать юзеров, неактивных >48ч.
+    *   Шлать провокационный текст из списка (напр., "Ты мне давно нравишься...").
+    *   Формат должен быть идентичен реальному анонимному сообщению (с кнопкой "Ответить").
+
+**Инструкции Docker:**
+Предоставь:
+1.  `Dockerfile`: Python 3.9-slim, установка зависимостей.
+2.  `docker-compose.yml`: Определение сервиса, volume для БД, проброс `.env`.
+3.  `requirements.txt`.
+
+**Вывод:** Полная структура кода, разделенная на файлы (`main.py`, `handlers.py`, `db.py`, `scheduler.py`, `config.py`) и файлы Docker.
+
+***
+
+Если перевод соответствует твоим ожиданиям — **копируй Английскую версию** и отправляй в чат с нейросетью. Она выдаст готовый проект.

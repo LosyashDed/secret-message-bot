@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: anonymous-message-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      # Сохранение SQLite базы данных
+      - bot_data:/app/data
+    environment:
+      - DATABASE_PATH=/app/data/bot.db
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Лимиты ресурсов для production
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+
+volumes:
+  bot_data:
+    driver: local
