@@ -11,7 +11,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 from config import config
-from db import init_db, db
+from db import init_db, get_db
 from handlers import router
 from scheduler import setup_scheduler, start_scheduler, stop_scheduler
 
@@ -36,6 +36,7 @@ async def on_startup(bot: Bot) -> None:
     logger.info(f"Бот запущен: @{bot_info.username}")
     
     # Получение статистики
+    db = await get_db()
     users_count, messages_count = await db.get_user_stats()
     logger.info(f"Статистика БД: {users_count} пользователей, {messages_count} сообщений")
 
@@ -44,8 +45,11 @@ async def on_shutdown(bot: Bot) -> None:
     """Действия при остановке бота."""
     logger.info("Бот останавливается...")
     stop_scheduler()
-    if db:
+    try:
+        db = await get_db()
         await db.close()
+    except RuntimeError:
+        pass  # БД не была инициализирована
 
 
 async def main() -> None:

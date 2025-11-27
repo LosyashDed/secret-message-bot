@@ -10,7 +10,9 @@ from aiogram.fsm.context import FSMContext
 from states import Form
 from keyboards import (
     get_message_sent_keyboard,
-    get_received_message_keyboard
+    get_received_message_keyboard,
+    get_main_keyboard,
+    MY_LINK_BUTTON_TEXT
 )
 from db import get_db
 from config import config
@@ -45,12 +47,12 @@ async def cmd_start_deep_link(
     try:
         target_id = int(target_id_str)
     except (ValueError, TypeError):
-        await message.answer("❌ Неверная ссылка.")
+        await message.answer("❌ Неверная ссылка.", reply_markup=get_main_keyboard())
         return
     
     # Проверка существования целевого пользователя
     if not await db.user_exists(target_id):
-        await message.answer("❌ Пользователь не найден.")
+        await message.answer("❌ Пользователь не найден.", reply_markup=get_main_keyboard())
         return
     
     # Запрет отправки самому себе
@@ -58,7 +60,8 @@ async def cmd_start_deep_link(
         await message.answer(
             "🤔 Вы не можете отправить анонимное сообщение самому себе.\n\n"
             f"Ваша персональная ссылка: t.me/{config.BOT_USERNAME}?start={sender_id}\n"
-            "Разместите её в сторис!"
+            "Разместите её в сторис!",
+            reply_markup=get_main_keyboard()
         )
         return
     
@@ -69,7 +72,8 @@ async def cmd_start_deep_link(
     await message.answer(
         "✍️ Напишите сообщение для этого пользователя.\n\n"
         "Вы можете отправить текст, фото или голосовое сообщение.\n"
-        "Всё полностью анонимно! 🕵️"
+        "Всё полностью анонимно! 🕵️",
+        reply_markup=get_main_keyboard()
     )
 
 
@@ -93,7 +97,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         "📱 Разместите её в своих сторис и получайте анонимные сообщения!"
     )
     
-    await message.answer(welcome_text, parse_mode="Markdown")
+    await message.answer(welcome_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
 
 # ============== Обработчики сообщений ==============
@@ -160,7 +164,7 @@ async def _process_message(
     
     if not target_id:
         await state.clear()
-        await message.answer("❌ Ошибка. Попробуйте снова.")
+        await message.answer("❌ Ошибка. Попробуйте снова.", reply_markup=get_main_keyboard())
         return
     
     sender_id = message.from_user.id
@@ -226,7 +230,7 @@ async def _process_message(
                 reply_markup=get_received_message_keyboard(sender_id)
             )
         
-        # Подтверждение отправителю
+        # Подтверждение отправителю (inline-кнопки для повторной отправки)
         await message.answer(
             "✅ Сообщение отправлено!",
             reply_markup=get_message_sent_keyboard(target_id)
@@ -235,13 +239,14 @@ async def _process_message(
         # Очистка состояния после успешной отправки
         await state.clear()
         
-        # Если новый пользователь, отправить его персональную ссылку
+        # Если новый пользователь, отправить его персональную ссылку с клавиатурой
         if is_new_user:
             await message.answer(
                 f"🎉 Кстати, вот ваша персональная ссылка:\n"
                 f"`t.me/{config.BOT_USERNAME}?start={sender_id}`\n\n"
                 "Разместите её в сторис и получайте анонимные сообщения!",
-                parse_mode="Markdown"
+                parse_mode="Markdown",
+                reply_markup=get_main_keyboard()
             )
         
         logger.info(f"Сообщение отправлено от {sender_id} к {target_id} (тип: {msg_type})")
@@ -250,7 +255,8 @@ async def _process_message(
         logger.error(f"Не удалось отправить сообщение к {target_id}: {e}")
         await message.answer(
             "❌ Не удалось доставить сообщение. "
-            "Возможно, пользователь заблокировал бота."
+            "Возможно, пользователь заблокировал бота.",
+            reply_markup=get_main_keyboard()
         )
         await state.clear()
 
@@ -286,7 +292,8 @@ async def callback_send_again(
     await state.update_data(target_id=target_id)
     
     await callback.message.answer(
-        "✍️ Напишите ещё одно сообщение для этого пользователя:"
+        "✍️ Напишите ещё одно сообщение для этого пользователя:",
+        reply_markup=get_main_keyboard()
     )
     await callback.answer()
 
@@ -325,7 +332,8 @@ async def callback_reply(
     await state.update_data(target_id=original_sender_id)
     
     await callback.message.answer(
-        "✍️ Напишите ваш анонимный ответ:"
+        "✍️ Напишите ваш анонимный ответ:",
+        reply_markup=get_main_keyboard()
     )
     await callback.answer()
 
@@ -337,6 +345,25 @@ async def callback_reveal_author(callback: CallbackQuery) -> None:
         "🔒 Эта функция скоро будет доступна!\n"
         "Следите за обновлениями.",
         show_alert=True
+    )
+
+
+# ============== Обработчик кнопки "Моя ссылка" ==============
+
+@router.message(F.text == MY_LINK_BUTTON_TEXT)
+async def handle_my_link_button(message: Message) -> None:
+    """Обработка нажатия кнопки 'Моя ссылка'."""
+    user_id = message.from_user.id
+    db = await get_db()
+    await db.register_user(user_id)
+    await db.update_user_activity(user_id)
+    
+    await message.answer(
+        f"🔗 Ваша персональная ссылка:\n"
+        f"`t.me/{config.BOT_USERNAME}?start={user_id}`\n\n"
+        "📱 Разместите её в сторис и получайте анонимные сообщения!",
+        parse_mode="Markdown",
+        reply_markup=get_main_keyboard()
     )
 
 
@@ -353,5 +380,6 @@ async def handle_unexpected_text(message: Message, state: FSMContext) -> None:
         "🤔 Не понимаю, что вы хотите сделать.\n\n"
         f"🔗 Ваша ссылка для анонимных сообщений:\n"
         f"`t.me/{config.BOT_USERNAME}?start={user_id}`",
-        parse_mode="Markdown"
+        parse_mode="Markdown",
+        reply_markup=get_main_keyboard()
     )

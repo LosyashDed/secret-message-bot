@@ -1,7 +1,18 @@
 """
 Модуль клавиатур - inline-клавиатуры для взаимодействия с ботом.
 """
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
+
+# Константа для текста кнопки (используется в handlers.py для фильтрации)
+MY_LINK_BUTTON_TEXT = "🔗 Моя ссылка"
+
+
+def get_main_keyboard() -> ReplyKeyboardMarkup:
+    """Постоянная клавиатура с кнопкой получения персональной ссылки."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=MY_LINK_BUTTON_TEXT)]],
+        resize_keyboard=True
+    )
 
 
 def get_message_sent_keyboard(target_id: int) -> InlineKeyboardMarkup:
